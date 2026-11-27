@@ -693,13 +693,18 @@ address { font-style: normal; }
 .badge-overlay { background: rgb(250 248 244 / 0.9); color: var(--ink); backdrop-filter: blur(4px); }
 .badge-accent { background: var(--accent); color: var(--accent-content); }
 
-.product-meta { margin-top: 0.875rem; display: flex; align-items: flex-start; justify-content: space-between; gap: 0.75rem; }
-.product-meta > div:first-child { min-width: 0; }
-.product-meta h3 { font-size: var(--text-sm); line-height: 1.55; color: var(--content); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.product-meta .cat { margin-top: 0.125rem; font-size: var(--text-xs); color: var(--content-subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.product-price { flex-shrink: 0; text-align: right; font-size: var(--text-sm); line-height: 1.55; }
+/* Card text: the name on up to two lines (two lines are always kept, so the prices in a row line up),
+   then the price with the old price beside it, then the short spec line. */
+.product-meta { margin-top: 0.875rem; display: flex; flex-direction: column; }
+.product-meta > div:first-child { display: contents; }
+.product-meta h3 { order: 1; min-height: 3em; font-size: var(--text-sm); line-height: 1.5; color: var(--content);
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+.product-price { order: 2; margin-top: 0.375rem; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 0.5rem;
+  font-size: var(--text-sm); font-weight: 500; line-height: 1.5; color: var(--content); }
 .product-price.is-sale { color: var(--accent); }
-.product-price s { display: block; font-size: var(--text-xs); color: var(--content-subtle); }
+.product-price s { font-size: var(--text-xs); font-weight: 400; color: var(--content-subtle); }
+.product-meta .cat { order: 3; margin-top: 0.25rem; font-size: var(--text-xs); line-height: 1.5; color: var(--content-subtle);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .swatches { margin-top: 0.625rem; display: flex; align-items: center; gap: 0.375rem; }
 .swatches span { width: 0.75rem; height: 0.75rem; border-radius: 999px; border: 1px solid var(--border); box-shadow: inset 0 0 0 1px var(--paper); }
 
@@ -907,14 +912,9 @@ address { font-style: normal; }
 /* The ImageMask inner wrapper always fills its frame (also with motion off). */
 .mask-scale { position: relative; height: 100%; width: 100%; }
 
-/* Blade names run longer than clothing names: on phones the price drops under
-   the name instead of truncating it. */
+/* Phones: the spec line may take two lines (it comes last, so the prices still line up). */
 @media (max-width: 639px) {
-  .product-meta { flex-direction: column; gap: 0.25rem; }
-  .product-meta h3,
-  .product-meta .cat { white-space: normal; }
-  .product-price { text-align: left; }
-  .product-price s { display: inline; margin-left: 0.375rem; }
+  .product-meta .cat { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
 }
 
 /* =============================================================================
@@ -1826,9 +1826,9 @@ a.contact-card:hover { border-color: var(--ink); }
 .chips.can-left { -webkit-mask-image: linear-gradient(to right, transparent, #000 3rem); mask-image: linear-gradient(to right, transparent, #000 3rem); }
 .chips.can-left.can-right { -webkit-mask-image: linear-gradient(to right, transparent, #000 3rem, #000 calc(100% - 3rem), transparent); mask-image: linear-gradient(to right, transparent, #000 3rem, #000 calc(100% - 3rem), transparent); }
 
-/* Long blade names: two lines in the product cards on phones, the full name is on the product page. */
+/* Long blade names: up to three lines in the narrow phone cards (three kept, so the prices still line up). */
 @media (max-width: 639px) {
-  .product-meta h3 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+  .product-meta h3 { min-height: 4.5em; -webkit-line-clamp: 3; line-clamp: 3; }
 }
 
 /* iPhones zoom the whole page when a field with text under 16px is tapped,
