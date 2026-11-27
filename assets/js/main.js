@@ -199,7 +199,7 @@
     const bottom = $('#layout-bottom');
     const key = activeKey();
     const links = navLinks();
-    const helpSlugs = [['shipping', 'Shipping & delivery'], ['returns', 'Returns & exchanges'], ['care', 'Care & sharpening'], ['contact', 'Contact']];
+    const helpSlugs = [['about', 'About us'], ['shipping', 'Shipping & delivery'], ['returns', 'Returns & exchanges'], ['care', 'Care & sharpening'], ['contact', 'Contact']];
     const legalSlugs = [['terms', 'Terms'], ['privacy', 'Privacy']];
     if (!document.getElementById('i-menu')) {
       document.body.insertAdjacentHTML('afterbegin', SPRITE + '<a href="#main" class="skip-link">Skip to content</a>');
