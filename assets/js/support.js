@@ -52,6 +52,9 @@
   let lastMsgs = []; // the conversation as last drawn: which pieces are already tagged in it
   // Signed in to the store (account.js): the chat knows who they are, so no name/email card and no code
   const account = () => (window.DSAccount && window.DSAccount.me) || { signedIn: false };
+  // the code the start card is waiting for (kept 15 minutes in this browser by account.js)
+  const waiting = () => (window.DSAccount && window.DSAccount.pending && window.DSAccount.pending.get('chat')) || null;
+  const forget = () => { if (window.DSAccount && window.DSAccount.pending) window.DSAccount.pending.clear(); };
   let mineAsked = false;
   let joining = false; // the chat's own start card is signing them in: it opens the conversation itself
   let threadEmail = ''; // the email on the conversation open here (to fill in the sign-in window)
@@ -317,6 +320,10 @@
       compose.classList.remove('is-busy');
       btn.disabled = false;
       if (!out || !out.ok) return fail((out && out.error) || 'Couldn’t reach us just now. Please try again.', out && out.fields && out.fields[0]);
+      if (window.DSAccount.pending) {
+        window.DSAccount.pending.set({ from: 'chat', handle: out.handle, hint: out.hint || d.email, note: out.note || '',
+          email: d.email, name: d.name, message: d.message || '' });
+      }
       return renderJoin(out, d);
     }
     const tag = d.message ? tagData() : {};
@@ -377,6 +384,9 @@
       focusSoon(ta);
       return;
     }
+    const w = waiting();
+    if (w) return renderJoin({ handle: w.handle, hint: w.hint, note: w.note, back: true },
+      { name: w.name || '', email: w.email || '', message: w.message || '' });
     body.innerHTML = `${welcome('')}
       <form class="support-details" novalidate>
         <p class="support-details-title">Your name and email, so we can reply</p>
@@ -415,6 +425,7 @@
         <p><strong>Nearly there${d.name ? ', ' + esc(d.name.split(' ')[0]) : ''}.</strong> We’ve emailed a 6-digit code to <strong>${esc(info.hint || d.email)}</strong>.</p>
         <p>Enter it to start the chat. It signs you in to your account here too: your chats, orders and addresses, with no second sign-in.</p>
         ${info.note ? `<p>${esc(info.note)}</p>` : ''}
+        ${info.back ? '<p>Copied it from the email? Paste it below.</p>' : ''}
       </div>
       ${d.message ? `<div class="support-pending">
         <span>Sent as soon as the code is checked</span>
@@ -434,6 +445,7 @@
     const say = (m, ok) => { err.textContent = m; err.hidden = false; err.classList.toggle('is-ok', !!ok); };
     const input = f.querySelector('input[name=code]');
     const back = (m) => {
+      forget();
       renderStart();
       const card = body.querySelector('.support-details');
       if (!card) return;
@@ -460,6 +472,7 @@
           input.value = '';
           return say((out && out.error) || 'Couldn’t check the code just now. Please try again.');
         }
+        forget();
         // Signed in now: the account speaks, and the chat carries on in their latest conversation (or starts one)
         const tag = d.message ? tagData() : {};
         const res = await api('/api/support/start', { name: d.name, email: d.email, website: '', message: d.message, ...tag,
@@ -1200,4 +1213,7 @@
   clearInterval(checkTimer);
   checkTimer = setInterval(() => { if (token && !isOpen && document.visibilityState === 'visible') checkUnread(); }, 15000);
   if (openOnLoad) open();
+  else if (window.DSAccount && window.DSAccount.ready) {
+    window.DSAccount.ready.then(() => { if (!isOpen && !account().signedIn && waiting()) open(); }); // back from the email app
+  }
 })();

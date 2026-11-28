@@ -106,7 +106,22 @@
     catch (_) { return []; }
   }
 
-  function signInForm({ email = '', inline = false, onDone, onClose } = {}) {
+  /* A code on its way, kept in this browser for its 15 minutes: on a phone, leaving for the email app often
+     reloads the page, and coming back must land on the code box (not the email box, which sent a new code
+     every time). The chat's start card keeps its own (from: 'chat') through DSAccount.pending. */
+  const PENDING = 'dragonspring:signin-pending';
+  const pending = {
+    get(from) {
+      try {
+        const p = JSON.parse(localStorage.getItem(PENDING) || 'null');
+        return p && p.handle && Date.now() - p.at < 14.5 * 60 * 1000 && (!from || p.from === from) ? p : null;
+      } catch (_) { return null; }
+    },
+    set(p) { try { localStorage.setItem(PENDING, JSON.stringify({ ...p, at: Date.now() })); } catch (_) {} },
+    clear() { try { localStorage.removeItem(PENDING); } catch (_) {} },
+  };
+
+  function signInForm({ email = '', inline = false, onDone, onClose, resume = null } = {}) {
     const el = document.createElement('div');
     el.className = 'signin' + (inline ? ' is-inline' : '');
     el.innerHTML = `
@@ -181,6 +196,7 @@
       busy(f, false);
       if (!out.ok) return err(f, out.error || 'Couldn’t send the code. Please try again.', out.fields && out.fields[0]);
       handle = out.handle;
+      pending.set({ from: 'account', handle, email: value, hint: out.hint || value });
       $('[data-hint]', el).textContent = out.hint || value;
       const codeForm = $('[data-step="code"]', el);
       codeForm.code.value = '';
@@ -203,10 +219,11 @@
       const out = await api('/api/account/verify', { handle, code: codeForm.code.value, cart: readCart() });
       busy(codeForm, false);
       if (!out.ok) {
-        if (out.restart) { step('email'); return err($('[data-step="email"]', el), out.error); }
+        if (out.restart) { pending.clear(); step('email'); return err($('[data-step="email"]', el), out.error); }
         codeForm.code.value = '';
         return err(codeForm, out.error || 'Couldn’t check the code. Please try again.', 'code');
       }
+      pending.clear();
       state.me = out.me;
       if (window.DSCart && out.cart) window.DSCart.adopt(out.cart);
       paintHeader();
@@ -214,11 +231,11 @@
       if (!out.me.name) return step('name');
       finish();
     });
-    $('[data-back]', el).addEventListener('click', () => step('email'));
+    $('[data-back]', el).addEventListener('click', () => { pending.clear(); step('email'); });
     $('[data-resend]', el).addEventListener('click', async () => {
       const out = await api('/api/account/resend', { handle });
       if (out.ok) { err(codeForm, 'A new code is on its way.'); $('.signin-error', codeForm).classList.add('is-note'); startCooldown(); }
-      else if (out.restart) step('email');
+      else if (out.restart) { pending.clear(); step('email'); }
       else err(codeForm, out.error);
     });
     const nameForm = $('[data-step="name"]', el);
@@ -242,7 +259,16 @@
       toast(state.me.first ? `Signed in. Welcome, ${state.me.first}.` : 'You’re signed in.');
       if (onDone) onDone(state.me);
     }
-    el.focusFirst = () => step('email');
+    el.focusFirst = () => step(handle ? 'code' : 'email');
+    if (resume) { // back from the email app: straight to the code box
+      handle = resume.handle;
+      $('input[name=email]', el).value = resume.email || '';
+      $('[data-hint]', el).textContent = resume.hint || resume.email || '';
+      const codeForm = $('[data-step="code"]', el);
+      err(codeForm, 'We sent the code a moment ago. Enter it here.');
+      $('.signin-error', codeForm).classList.add('is-note');
+      $$('.signin-step', el).forEach((f) => { f.hidden = f.dataset.step !== 'code'; });
+    }
     return el;
   }
 
@@ -256,14 +282,16 @@
       dialog.className = 'signin-dialog';
       dialog.setAttribute('aria-label', 'Sign in or create an account');
       let result = null;
+      const resume = pending.get('account');
       const form = signInForm({
         email: opts.email || '',
+        resume: resume && (!opts.email || opts.email.toLowerCase() === (resume.email || '').toLowerCase()) ? resume : null,
         onDone: (me) => { result = me; dialog.close(); },
-        onClose: () => dialog.close(),
+        onClose: () => { pending.clear(); dialog.close(); },
       });
       dialog.appendChild(form);
       document.body.appendChild(dialog);
-      dialog.addEventListener('click', (e) => { if (e.target === dialog) dialog.close(); }); // the dimmed area around it
+      dialog.addEventListener('click', (e) => { if (e.target === dialog) { pending.clear(); dialog.close(); } }); // the dimmed area around it
       dialog.addEventListener('close', () => { const d = dialog; dialog = null; setTimeout(() => d && d.remove(), 300); resolve(result); });
       dialog.showModal();
       form.focusFirst();
@@ -305,7 +333,7 @@
     ready,
     get me() { return state.me; },
     get shop() { return state.shop; },
-    refresh, signIn, signOut, toast, api, sendCode, resendCode, verifyCode,
+    refresh, signIn, signOut, toast, api, sendCode, resendCode, verifyCode, pending,
   };
 
   /* ------------------------------------------------------------------ the account page */
@@ -319,8 +347,11 @@
         <div class="account-out-card"></div>
       </div>`;
     const card = $('.account-out-card', root);
-    card.appendChild(signInForm({ inline: true, onDone: () => renderAccount() }));
-    $('input[name=email]', card).focus({ preventScroll: true });
+    const resume = pending.get('account');
+    const form = signInForm({ inline: true, resume, onDone: () => renderAccount() });
+    card.appendChild(form);
+    if (resume) form.focusFirst();
+    else $('input[name=email]', card).focus({ preventScroll: true });
   }
 
   function tabFromHash() {
@@ -658,5 +689,8 @@
   });
 
   /* ------------------------------------------------------------------ start */
-  refresh().then(() => { if (root) renderAccount(); });
+  refresh().then(() => {
+    if (root) return renderAccount();
+    if (!state.me.signedIn && pending.get('account')) signIn(); // came back from the email app: the code box again
+  });
 })();
