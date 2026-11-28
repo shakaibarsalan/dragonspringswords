@@ -13,6 +13,16 @@
   const S = C.settings || {};
   const KEY = 'dragonspring:support';
   const SEEN = 'dragonspring:support-seen';
+  const TOASTED = 'dragonspring:support-toasted'; // team replies already announced with the card (or seen)
+  const PUSH_ASK = 'dragonspring:push-ask'; // 'no': they closed the notifications offer
+  // Per-conversation counts kept in this browser as "token:count" (an older plain count counts for any)
+  const countFor = (k) => {
+    const v = store.get(k) || '';
+    const i = v.lastIndexOf(':');
+    if (i < 0) return Number(v) || 0;
+    return v.slice(0, i) === token ? Number(v.slice(i + 1)) || 0 : 0;
+  };
+  const setCount = (k, n) => store.set(k, (token || '') + ':' + n);
   const esc = (s) =>
     String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
   const store = {
@@ -73,6 +83,7 @@
     doc: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8l-5-5z"/><path d="M14 3v5h5"/></svg>',
     clock: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>',
     x: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+    bell: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/></svg>',
     // one tick under the visitor's own messages: sent (they never see whether we've read it)
     tick: '<svg viewBox="0 0 16 12" width="14" height="11" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 6.5l3.6 3.6L14 1.8"/></svg>',
   };
@@ -569,10 +580,12 @@
     updateWho();
     updateTag();
     teamCount = msgs.filter((m) => m.from === 'team').length;
-    store.set(SEEN, String(teamCount));
+    setCount(SEEN, teamCount);
     if (msgs.length === shown) return;
     const before = shown;
     shown = msgs.length;
+    setCount(TOASTED, Math.max(teamCount, countFor(TOASTED)));
+    if (before > 0 && isOpen && msgs.slice(before).some((m) => m.from === 'team')) chime(); // a reply while they watch
     if (!msgs.length) { // opened with name and email only: nothing said yet
       body.innerHTML = welcome(d.name || '');
       wireTopics();
@@ -599,6 +612,7 @@
         </div>`;
     }).join('') +
       (msgs.some((m) => m.from === 'team' || m.from === 'assistant') ? '' : `<p class="support-wait">${ICON.clock}<span>Thanks, someone from the team will reply soon. You can close this; we’ll email you too.</span></p>`);
+    showPushAsk();
     if (near || stick || shown <= 2) toLatest();
   }
 
@@ -755,6 +769,7 @@
 
   function open() {
     build();
+    dropToast();
     if (hasHalo && window.Halochime && typeof window.Halochime.hide === 'function') window.Halochime.hide();
     const from = launcher && !launcher.hidden ? launcher.getBoundingClientRect() : cornerRect();
     const grow = !isOpen && canMorph();
@@ -820,26 +835,262 @@
       launcher.type = 'button';
       launcher.className = 'support-launcher' + (hasHalo ? ' is-pill' : '');
       launcher.addEventListener('click', open);
+      launcher.addEventListener('animationend', (e) => { // after the bounce: no second entrance either
+        if (e.animationName === 'support-nudge') { launcher.classList.remove('is-nudge'); launcher.classList.add('no-pop'); }
+      });
       document.body.appendChild(launcher);
     }
     launcher.classList.toggle('has-thread', !!token);
     launcher.setAttribute('aria-label', token ? 'Open your conversation with us' : 'Chat with us');
     launcher.innerHTML = token
-      ? `<span class="sl-long">Your conversation</span><span class="sl-short">Your chat</span><span class="support-dot" hidden></span><span class="sl-go">${ICON.bubble}</span>`
+      ? `<span class="sl-long">Your conversation</span><span class="sl-short">Your chat</span><span class="sl-go">${ICON.bubble}</span>`
       : `<span class="sl-long">Ask about a blade, shipping or an order</span><span class="sl-short">Chat with us</span><span class="sl-go"><span class="sl-ico sl-ico-send">${ICON.send}</span><span class="sl-ico sl-ico-chat">${ICON.bubble}</span></span>`;
+    launcher.insertAdjacentHTML('beforeend', '<span class="support-dot" aria-hidden="true" hidden></span>');
     launcher.hidden = false;
     fold();
     checkUnread();
+    pushSync();
   }
 
+  /* A reply from the team while the chat is closed: a count on the chat button, and (once per reply) a card
+     above it with the message and a chime. Swipe the card sideways to put it away; untouched, it slides
+     into the chat button after a few seconds. Clicking it opens the conversation. */
   async function checkUnread() {
     if (!token || isOpen) return;
     const out = await api('/api/support/thread?token=' + encodeURIComponent(token) + '&visible=0');
-    if (!out || !out.ok) return;
-    const team = (out.messages || []).filter((m) => m.from === 'team').length;
-    const dot = launcher && launcher.querySelector('.support-dot');
-    if (dot) dot.hidden = !(team > Number(store.get(SEEN) || 0));
+    if (!out || !out.ok || isOpen) return;
+    const team = (out.messages || []).filter((m) => m.from === 'team');
+    const seen = countFor(SEEN);
+    setBadge(team.length - seen);
+    if (team.length > Math.max(seen, countFor(TOASTED))) {
+      setCount(TOASTED, team.length);
+      showToast(team[team.length - 1]);
+    }
   }
+  function setBadge(n) {
+    const dot = launcher && launcher.querySelector('.support-dot');
+    if (!dot) return;
+    dot.hidden = !(n > 0);
+    dot.textContent = n > 9 ? '9+' : String(Math.max(0, n));
+    if (launcher) launcher.setAttribute('aria-label', n > 0
+      ? `Open your conversation with us, ${n} new ${n === 1 ? 'reply' : 'replies'}` : (token ? 'Open your conversation with us' : 'Chat with us'));
+  }
+
+  let toastEl = null;
+  let toastTimer = 0;
+  function dropToast() {
+    clearTimeout(toastTimer);
+    if (toastEl) toastEl.remove();
+    toastEl = null;
+  }
+  function showToast(m) {
+    if (!launcher || launcher.hidden || isOpen) return;
+    dropToast();
+    const what = m.text || (m.file ? (m.file.kind === 'image' ? 'Sent you a photo' : 'Sent you a file') : m.offer ? 'Updated your offer' : 'New reply');
+    const el = document.createElement('div');
+    el.className = 'support-toast';
+    el.setAttribute('role', 'status');
+    el.innerHTML = `${avatar('support-toast-avatar')}
+      <div class="support-toast-text"><p class="support-toast-who"><strong>Dragon Spring team</strong><span>now</span></p>
+      <p class="support-toast-msg">${esc(what)}</p></div>
+      <button type="button" class="support-toast-x" aria-label="Dismiss">${ICON.x}</button>`;
+    const r = launcher.getBoundingClientRect();
+    el.style.bottom = Math.round(window.innerHeight - r.top + 12) + 'px';
+    document.body.appendChild(el);
+    toastEl = el;
+    chime();
+    const later = (ms) => { clearTimeout(toastTimer); toastTimer = setTimeout(() => toastIntoButton(el), ms); };
+    later(6500);
+    el.addEventListener('mouseenter', () => clearTimeout(toastTimer));
+    el.addEventListener('mouseleave', () => later(2500));
+    el.querySelector('.support-toast-x').addEventListener('click', (e) => { e.stopPropagation(); toastAway(el, 1); });
+    // drag sideways to put it away; a tap (no drag) opens the chat
+    let x0 = null;
+    let dx = 0;
+    let t0 = 0;
+    el.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || e.target.closest('.support-toast-x')) return;
+      x0 = e.clientX;
+      dx = 0;
+      t0 = performance.now();
+      clearTimeout(toastTimer);
+      el.setPointerCapture(e.pointerId);
+      el.classList.add('is-drag');
+    });
+    el.addEventListener('pointermove', (e) => {
+      if (x0 === null) return;
+      dx = e.clientX - x0;
+      el.style.transform = `translateX(${dx}px) rotate(${dx / 40}deg)`;
+      el.style.opacity = String(Math.max(0.2, 1 - Math.abs(dx) / 260));
+    });
+    const end = () => {
+      if (x0 === null) return;
+      x0 = null;
+      el.classList.remove('is-drag');
+      const fast = Math.abs(dx) / Math.max(1, performance.now() - t0) > 0.6;
+      if (Math.abs(dx) > 80 || (fast && Math.abs(dx) > 24)) return toastAway(el, Math.sign(dx) || 1);
+      el.style.transform = '';
+      el.style.opacity = '';
+      if (Math.abs(dx) < 6) { dropToast(); open(); return; }
+      later(3000);
+    };
+    el.addEventListener('pointerup', end);
+    el.addEventListener('pointercancel', end);
+  }
+  // swiped (or closed): off to that side, the count stays on the chat button
+  function toastAway(el, dir) {
+    clearTimeout(toastTimer);
+    const w = el.offsetWidth + 48;
+    const a = el.animate([{ transform: getComputedStyle(el).transform === 'none' ? 'none' : getComputedStyle(el).transform, opacity: el.style.opacity || 1 },
+      { transform: `translateX(${dir * w}px) rotate(${dir * 8}deg)`, opacity: 0 }], { duration: reduced() ? 1 : 260, easing: 'ease-in', fill: 'forwards' });
+    a.onfinish = () => { if (toastEl === el) toastEl = null; el.remove(); };
+  }
+  // untouched: shrinks into the chat button, which gives a small bounce with its count
+  function toastIntoButton(el) {
+    if (!el.isConnected) return;
+    if (!launcher || launcher.hidden) return toastAway(el, 1);
+    const a = el.getBoundingClientRect();
+    const b = (launcher.querySelector('.sl-go') || launcher).getBoundingClientRect();
+    const dx = b.left + b.width / 2 - (a.left + a.width / 2);
+    const dy = b.top + b.height / 2 - (a.top + a.height / 2);
+    const anim = el.animate([{ transform: 'none', opacity: 1, borderRadius: '20px' },
+      { transform: `translate(${dx}px, ${dy}px) scale(0.12)`, opacity: 0.35, borderRadius: '50%' }],
+      { duration: reduced() ? 1 : 560, easing: 'cubic-bezier(0.55, 0, 0.75, 0.2)', fill: 'forwards' });
+    anim.onfinish = () => {
+      if (toastEl === el) toastEl = null;
+      el.remove();
+      if (launcher && !reduced()) launcher.classList.add('is-nudge');
+    };
+  }
+
+  /* The chime: two soft bell notes made in the browser (no sound file). Browsers only allow sound once the
+     visitor has clicked or typed on the page, so before that the card simply comes without it. */
+  let audio = null;
+  const wakeAudio = () => {
+    try {
+      audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+      if (audio.state === 'suspended') audio.resume();
+    } catch (_) {}
+  };
+  ['pointerdown', 'keydown'].forEach((ev) => document.addEventListener(ev, wakeAudio, { capture: true, passive: true }));
+  function chime() {
+    if (document.visibilityState !== 'visible') return;
+    wakeAudio();
+    if (!audio || audio.state !== 'running') return;
+    const t0 = audio.currentTime + 0.02;
+    const out = audio.createGain();
+    out.gain.value = 0.16;
+    out.connect(audio.destination);
+    [[880, 0, 1], [1318.5, 0.12, 0.8], [2637, 0.12, 0.08]].forEach(([f, d, v]) => { // A5, then E6 with a faint overtone
+      const o = audio.createOscillator();
+      const g = audio.createGain();
+      o.type = 'sine';
+      o.frequency.value = f;
+      g.gain.setValueAtTime(0.0001, t0 + d);
+      g.gain.exponentialRampToValueAtTime(v, t0 + d + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + d + 1.1);
+      o.connect(g);
+      g.connect(out);
+      o.start(t0 + d);
+      o.stop(t0 + d + 1.2);
+    });
+  }
+
+  /* Browser notifications (sw.js): offered in the chat after their first message, never asked on page load.
+     On, this browser gets a notification for every team reply, also with the site closed. */
+  const pushable = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window && window.isSecureContext;
+  let pushKey = null;
+  let pushedFor = '';
+  async function vapidKey() {
+    if (pushKey === null) {
+      const out = await api('/api/support/push/key');
+      pushKey = (out && out.ok && out.key) || '';
+    }
+    return pushKey;
+  }
+  const keyBytes = (b64) => Uint8Array.from(atob((b64 + '==='.slice((b64.length + 3) % 4)).replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+  async function swReg() {
+    const reg = await navigator.serviceWorker.register('/assets/js/sw.js', { scope: '/assets/js/' });
+    const w = reg.installing || reg.waiting;
+    if (!reg.active && w) {
+      await new Promise((res) => {
+        w.addEventListener('statechange', () => { if (w.state === 'activated') res(); });
+        setTimeout(res, 8000);
+      });
+    }
+    return reg;
+  }
+  async function pushOn() {
+    const key = await vapidKey();
+    if (!key) return false;
+    const reg = await swReg();
+    let sub = await reg.pushManager.getSubscription();
+    const want = keyBytes(key);
+    const same = (a) => a && a.byteLength === want.length && new Uint8Array(a).every((b, i) => b === want[i]);
+    if (sub && !same(sub.options && sub.options.applicationServerKey)) { await sub.unsubscribe(); sub = null; } // new server keys
+    if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: want });
+    const out = await api('/api/support/push', { token: token || '', subscription: sub.toJSON() });
+    return !!(out && out.ok);
+  }
+  async function pushOff() {
+    if (!pushable()) return;
+    try {
+      const reg = await navigator.serviceWorker.getRegistration('/assets/js/');
+      const sub = reg && (await reg.pushManager.getSubscription());
+      if (!sub) return;
+      await api('/api/support/push/off', { endpoint: sub.endpoint });
+      await sub.unsubscribe();
+    } catch (_) {}
+    pushedFor = '';
+  }
+  // Allowed before (or just now): keep this browser tied to the conversation open here and to the account.
+  async function pushSync(force) {
+    if (!pushable() || Notification.permission !== 'granted' || (!token && !account().signedIn)) return;
+    const key = (token || '') + '|' + (account().email || '');
+    if (!force && key === pushedFor) return;
+    pushedFor = key;
+    try { await pushOn(); } catch (_) { pushedFor = ''; }
+  }
+  async function showPushAsk() {
+    if (!body || body.querySelector('.support-push') || !lastMsgs.some((m) => m.from === 'you')) return;
+    if (!pushable() || Notification.permission !== 'default' || store.get(PUSH_ASK) === 'no') return;
+    if (!(await vapidKey()) || !body || body.querySelector('.support-push')) return;
+    const row = document.createElement('div');
+    row.className = 'support-push';
+    row.innerHTML = `<span class="support-push-ico">${ICON.bell}</span>
+      <p>Get a notification when we reply, even after you leave the site.</p>
+      <button type="button" class="support-push-on">Turn on</button>
+      <button type="button" class="support-push-x" aria-label="No thanks">${ICON.x}</button>`;
+    body.appendChild(row);
+    if (stick) toLatest();
+    row.querySelector('.support-push-x').addEventListener('click', () => { store.set(PUSH_ASK, 'no'); row.remove(); });
+    row.querySelector('.support-push-on').addEventListener('click', async () => {
+      let p = 'denied';
+      try { p = await Notification.requestPermission(); } catch (_) {}
+      if (p !== 'granted') { if (p === 'denied') store.set(PUSH_ASK, 'no'); row.remove(); return; }
+      row.querySelector('p').textContent = 'Turning on…';
+      row.querySelectorAll('button').forEach((b) => b.remove());
+      let ok = false;
+      try { ok = await pushOn(); pushedFor = (token || '') + '|' + (account().email || ''); } catch (_) {}
+      row.classList.add('is-done');
+      row.querySelector('p').textContent = ok ? 'Notifications are on. We’ll let you know when we reply.' : 'Couldn’t turn on notifications in this browser.';
+      setTimeout(() => row.remove(), 4000);
+    });
+  }
+  // The notification worker: a reply came in (check now), or a notification was clicked (open the chat)
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.addEventListener('message', (e) => {
+      const d = e.data || {};
+      if (d.type === 'ds-chat-reply') { if (isOpen) refresh(); else checkUnread(); }
+      if (d.type === 'ds-chat-open') {
+        let t = '';
+        try { t = new URL(d.url, location.href).searchParams.get('chat') || ''; } catch (_) {}
+        openThread(t.slice(0, 64) || token);
+      }
+    });
+    try { navigator.serviceWorker.startMessages(); } catch (_) {}
+  }
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && !isOpen) checkUnread(); });
 
   // Scrolling folds the launcher to its round button; back near the top it opens out again (hover does too, in CSS)
   const fold = () => { if (launcher) launcher.classList.toggle('is-compact', window.scrollY > 60); };
@@ -892,6 +1143,7 @@
     if (joining) return; // the start card signed them in and opens the conversation itself
     if (now) {
       await adoptMine(true);
+      pushSync(true);
       // open or not, the chat changes with the account: never the name and email card once signed in
       if (panel && isOpen && token) refresh(true);
       else if (panel && !token) renderStart();
@@ -900,6 +1152,9 @@
       token = null;
       store.del(KEY);
       store.del(SEEN);
+      store.del(TOASTED);
+      pushOff();
+      dropToast();
       shown = -1;
       lastMsgs = [];
       if (panel) renderStart();
@@ -928,6 +1183,6 @@
   });
   updateLauncher();
   clearInterval(checkTimer);
-  checkTimer = setInterval(() => { if (token && !isOpen && document.visibilityState === 'visible') checkUnread(); }, 60000);
+  checkTimer = setInterval(() => { if (token && !isOpen && document.visibilityState === 'visible') checkUnread(); }, 15000);
   if (openOnLoad) open();
 })();
