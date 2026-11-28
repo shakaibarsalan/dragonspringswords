@@ -1021,7 +1021,7 @@
   /* Browser notifications (sw.js): offered in the chat after their first message, never asked on page load.
      On, this browser gets a notification for every team reply, also with the site closed. */
   const pushable = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window && window.isSecureContext;
-  const SW_VERSION = 2;
+  const SW_VERSION = 3;
   let pushKey = null;
   let pushedFor = '';
   async function vapidKey() {
