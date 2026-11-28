@@ -43,6 +43,9 @@
   // Signed in to the store (account.js): the chat knows who they are, so no name/email card and no code
   const account = () => (window.DSAccount && window.DSAccount.me) || { signedIn: false };
   let mineAsked = false;
+  let joining = false; // the chat's own start card is signing them in: it opens the conversation itself
+  let threadEmail = ''; // the email on the conversation open here (to fill in the sign-in window)
+  let wasSignedIn = null; // null until the store has said whether this browser is signed in
   let tagOff = ''; // a piece (slug|option) not to tag again on this page: untagged with the cross, or just sent
 
   const fmt = (ts) => {
@@ -137,7 +140,7 @@
           ${avatar('support-head-avatar')}
           <div class="support-head-text">
             <p class="support-title">Dragon Spring Swords</p>
-            <p class="support-sub">A real person replies, here and by email</p>
+            <p class="support-sub" data-who>A real person replies, here and by email</p>
           </div>
           <button type="button" class="support-close" aria-label="Close chat">${ICON.close}</button>
         </div>
@@ -163,6 +166,11 @@
       openPhoto(a.href, img ? img.alt : '');
     });
     panel.querySelector('.support-close').addEventListener('click', close);
+    panel.addEventListener('click', (e) => {
+      if (!e.target.closest('[data-chat-signin]') || !window.DSAccount) return;
+      window.DSAccount.signIn({ email: threadEmail });
+    });
+    updateWho();
     panel.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
     const ta = compose.querySelector('textarea');
     autoGrow(ta);
@@ -289,6 +297,17 @@
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(d.email)) return fail('Please add your email, so we can reply even if you leave.', 'email');
       err.hidden = true;
     }
+    if (f && window.DSAccount && window.DSAccount.sendCode) {
+      // Signed out: one 6-digit code by email, and they are signed in to their account and the chat together
+      const btn = f.querySelector('.support-submit');
+      btn.disabled = true;
+      compose.classList.add('is-busy');
+      const out = await window.DSAccount.sendCode(d.email, d.website);
+      compose.classList.remove('is-busy');
+      btn.disabled = false;
+      if (!out || !out.ok) return fail((out && out.error) || 'Couldn’t reach us just now. Please try again.', out && out.fields && out.fields[0]);
+      return renderJoin(out, d);
+    }
     const tag = d.message ? tagData() : {};
     const btn = f && f.querySelector('.support-submit');
     compose.classList.add('is-busy');
@@ -357,10 +376,9 @@
         <label class="hp" aria-hidden="true">Website <input name="website" tabindex="-1" autocomplete="off" /></label>
         <p class="support-error" role="alert" hidden></p>
         <button type="submit" class="support-submit"><span>Start chat</span>${ICON.arrow}</button>
-        <p class="support-fine">Or write your message below and send it. Have an account? <button type="button" class="support-link" data-signin>Sign in</button> · <a href="/page/privacy" target="_blank">Privacy</a></p>
+        <p class="support-fine">Or write your message below and send it. We email you a 6-digit code first; it signs you in to your account here too, so you won’t need to sign in again. · <a href="/page/privacy" target="_blank">Privacy</a></p>
       </form>`;
     const f = body.querySelector('.support-details');
-    f.querySelector('[data-signin]').addEventListener('click', () => { if (window.DSAccount) window.DSAccount.signIn(); });
     f.querySelectorAll('input').forEach((i) => i.addEventListener('input', () => i.classList.remove('is-bad')));
     // Start chat (or Enter in the email box) opens the conversation with the name and email alone; whatever is in the
     // message box stays there to send. Enter in the name box moves on to the email.
@@ -373,6 +391,98 @@
     wireTopics();
     updateTag();
     focusSoon(f.querySelector('input[name=name]'));
+  }
+
+  /* Signed out, from the start card: the code we emailed signs them in to their account on this browser (or creates
+     it), then the chat opens: their latest conversation, or a new one. Their message waits until the code is checked. */
+  function renderJoin(info, d) {
+    compose.hidden = true;
+    updateTag();
+    shown = -1;
+    body.innerHTML = `
+      <div class="support-intro">
+        <p><strong>Nearly there${d.name ? ', ' + esc(d.name.split(' ')[0]) : ''}.</strong> We’ve emailed a 6-digit code to <strong>${esc(info.hint || d.email)}</strong>.</p>
+        <p>Enter it to start the chat. It signs you in to your account here too: your chats, orders and addresses, with no second sign-in.</p>
+        ${info.note ? `<p>${esc(info.note)}</p>` : ''}
+      </div>
+      ${d.message ? `<div class="support-pending">
+        <span>Sent as soon as the code is checked</span>
+        <p>${esc(d.message)}</p>
+      </div>` : ''}
+      <form class="support-start support-card support-code" novalidate>
+        <label>Code from the email <input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" required /></label>
+        <p class="support-error" role="alert" hidden></p>
+        <button type="submit" class="support-submit"><span>${d.message ? 'Check the code and send' : 'Start chat'}</span>${ICON.arrow}</button>
+        <p class="support-fine">
+          Nothing there? Check spam, or <button type="button" class="support-link" data-act="resend">send a new code</button>.<br />
+          Wrong email? <button type="button" class="support-link" data-act="back">Change my details</button>
+        </p>
+      </form>`;
+    const f = body.querySelector('.support-code');
+    const err = f.querySelector('.support-error');
+    const say = (m, ok) => { err.textContent = m; err.hidden = false; err.classList.toggle('is-ok', !!ok); };
+    const input = f.querySelector('input[name=code]');
+    const back = (m) => {
+      renderStart();
+      const card = body.querySelector('.support-details');
+      if (!card) return;
+      card.querySelector('[name=name]').value = d.name || '';
+      card.querySelector('[name=email]').value = d.email || '';
+      if (m) { const e = card.querySelector('.support-error'); e.textContent = m; e.hidden = false; }
+    };
+    input.addEventListener('input', () => {
+      input.value = input.value.replace(/\D/g, '').slice(0, 6);
+      err.hidden = true;
+      if (input.value.length === 6) f.requestSubmit();
+    });
+    f.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (joining) return;
+      if (input.value.length !== 6) return say('Enter the 6 digits from the email.');
+      const btn = f.querySelector('button[type=submit]');
+      btn.disabled = true;
+      joining = true;
+      try {
+        const out = await window.DSAccount.verifyCode(info.handle, input.value);
+        if (!out || !out.ok) {
+          if (out && out.restart) return back(out.error);
+          input.value = '';
+          return say((out && out.error) || 'Couldn’t check the code just now. Please try again.');
+        }
+        // Signed in now: the account speaks, and the chat carries on in their latest conversation (or starts one)
+        const tag = d.message ? tagData() : {};
+        const res = await api('/api/support/start', { name: d.name, email: d.email, website: '', message: d.message, ...tag,
+          page: location.href, device: store.get(KEY) || '' });
+        if (!res || !res.ok) return say((res && res.error) || 'You’re signed in, but the chat couldn’t start just now. Please try again.');
+        const ta = compose.querySelector('textarea');
+        if (d.message) {
+          ta.value = '';
+          ta.style.height = '';
+          tagSent(tag);
+        }
+        mineAsked = true;
+        token = res.token;
+        store.set(KEY, token);
+        renderThread(res);
+        updateLauncher();
+        await window.DSAccount.refresh(); // the name from the card is on the account now
+        updateWho();
+        const me = account();
+        window.DSAccount.toast(me.first ? `Signed in. Welcome, ${me.first}.` : 'You’re signed in.');
+        focusSoon(ta);
+      } finally {
+        joining = false;
+        btn.disabled = false;
+      }
+    });
+    f.querySelector('[data-act=resend]').addEventListener('click', async () => {
+      const out = await window.DSAccount.resendCode(info.handle);
+      if (out && out.ok) { input.value = ''; say('A new code is on its way to ' + (out.hint || d.email) + '.', true); }
+      else if (out && out.restart) back(out.error);
+      else say((out && out.error) || 'Couldn’t send a new code just now.');
+    });
+    f.querySelector('[data-act=back]').addEventListener('click', () => back(''));
+    focusSoon(input);
   }
 
   /* Returning visitor on another device: their email already has a conversation. We email a code;
@@ -455,6 +565,8 @@
     compose.querySelector('textarea').placeholder = 'Write a message';
     const msgs = d.messages || [];
     lastMsgs = msgs;
+    if (d.email) threadEmail = d.email;
+    updateWho();
     updateTag();
     teamCount = msgs.filter((m) => m.from === 'team').length;
     store.set(SEEN, String(teamCount));
@@ -557,7 +669,9 @@
         mineAsked = true;
         if (await adoptMine(false)) return refresh(first);
       }
-      if (!body.querySelector('.support-details, .support-start, .support-welcome')) renderStart(); // reopening keeps what they typed
+      // reopening keeps what they typed; signed in since the name and email card was drawn: no card any more
+      if (!body.querySelector('.support-details, .support-start, .support-welcome') ||
+          (account().signedIn && body.querySelector('.support-details'))) renderStart();
       return;
     }
     const out = await api('/api/support/thread?token=' + encodeURIComponent(token) + '&visible=' + (document.visibilityState === 'visible' ? 1 : 0));
@@ -757,25 +871,41 @@
     }
     return !!t;
   }
-  let wasSignedIn = null;
+  // The line under the chat's title: who is signed in, or (a conversation open here without signing in, from an
+  // earlier visit or an email link) a Sign in link, so the chat and the account become one login.
+  function updateWho() {
+    const el = panel && panel.querySelector('[data-who]');
+    if (!el) return;
+    const me = account();
+    if (me.signedIn) el.textContent = me.first ? `Signed in as ${me.first} · a real person replies` : `Signed in as ${me.email}`;
+    else if (token && wasSignedIn === false && window.DSAccount) {
+      el.innerHTML = 'A real person replies here and by email · <button type="button" class="support-link" data-chat-signin>Sign in</button>';
+    } else el.textContent = 'A real person replies, here and by email';
+  }
   document.addEventListener('ds:account', async (e) => {
     const now = !!(e.detail && e.detail.signedIn);
     if (wasSignedIn === now) return;
     const onLoad = wasSignedIn === null;
     wasSignedIn = now;
     mineAsked = false;
+    updateWho();
+    if (joining) return; // the start card signed them in and opens the conversation itself
     if (now) {
       await adoptMine(true);
-      if (panel && isOpen) { if (token) refresh(true); else renderStart(); }
+      // open or not, the chat changes with the account: never the name and email card once signed in
+      if (panel && isOpen && token) refresh(true);
+      else if (panel && !token) renderStart();
+      else if (panel) shown = -1;
     } else if (!onLoad) {
       token = null;
       store.del(KEY);
       store.del(SEEN);
       shown = -1;
       lastMsgs = [];
-      if (panel && isOpen) renderStart();
+      if (panel) renderStart();
       updateLauncher();
     }
+    updateWho();
   });
 
   // From the account page: open one of their conversations, or the chat with words ready to finish

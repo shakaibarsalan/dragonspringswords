@@ -1691,6 +1691,10 @@
     const canvas = document.createElement('canvas');
     canvas.className = 'ember-sparks';
     canvas.setAttribute('aria-hidden', 'true');
+    // The ember lives in the browser's top layer (a "manual" popover), where pop-up cards (sign in, cart, offer,
+    // review) also open: there no card's slide-in animation or clipping can push it out of sight.
+    const TOP = typeof ember.showPopover === 'function';
+    if (TOP) { ember.popover = 'manual'; canvas.popover = 'manual'; }
     document.body.append(canvas, ember);
     document.documentElement.classList.add('has-ember-cursor');
 
@@ -1774,17 +1778,30 @@
     });
     document.addEventListener('mouseup', () => ember.classList.remove('is-press'));
 
-    // Pop-up cards (Make an offer, Write a review) open in the browser's top layer, above every
-    // z-index on the page: while one is open the ember and its sparks move into it, so they stay
-    // on top of the card instead of glowing behind it; back to the page when it closes.
-    function follow() {
+    // Pop-up cards open in the top layer above everything, the newest on top: each time one opens the ember
+    // and its sparks are shown again, so they are the newest and stay above the card.
+    // Older browsers without popovers: the ember moves into the open card instead, back to the page after.
+    function raise() {
+      if (TOP) {
+        for (const el of [canvas, ember]) {
+          try {
+            if (el.matches(':popover-open')) el.hidePopover();
+            el.showPopover();
+          } catch (_) {}
+        }
+        return;
+      }
       const open = [...document.querySelectorAll('dialog[open]')].filter((d) => {
         try { return d.matches(':modal'); } catch (_) { return true; }
       }).pop();
       const host = open || document.body;
       if (ember.parentNode !== host) host.append(canvas, ember);
     }
-    new MutationObserver(follow).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['open'] });
+    raise();
+    new MutationObserver(raise).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['open'] });
+    document.addEventListener('toggle', (e) => {
+      if (e.target !== ember && e.target !== canvas && e.newState === 'open') raise();
+    }, true);
   }
 
   /* ---------------------------------------------------------------------------
@@ -1956,6 +1973,13 @@
       $('.review-error', dlg).hidden = true;
       const amount = $('form', dlg).elements.amount;
       if (!amount.value && listed) amount.value = listed; // after a sent offer, start again from the listed price
+      // signed in to the store: their name and email are already there (and the offer needs no code)
+      const me = (window.DSAccount && window.DSAccount.me) || {};
+      if (me.signedIn) {
+        const f = $('form', dlg).elements;
+        if (!f.name.value) f.name.value = me.name || '';
+        if (!f.email.value) f.email.value = me.email || '';
+      }
       dlg.showModal ? dlg.showModal() : dlg.setAttribute('open', '');
       // with a mouse, the cursor waits at the end of the price, ready to change it (nothing selected);
       // on phones nothing is focused, so the keyboard doesn't cover the card

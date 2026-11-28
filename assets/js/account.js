@@ -4,10 +4,12 @@
  * Signing in: email, then the 6-digit code we email (no password). The same small window does sign-in and
  * sign-up, from the header's account icon, the account page, the checkout and the chat.
  * One login with the chat: every change is announced as a "ds:account" event (support.js listens), and the
- * chat's own email code signs the store in too (support.js calls DSAccount.refresh()).
+ * chat's start card signs in with this same email code (DSAccount.sendCode / verifyCode), so signing in either
+ * place signs in both, and this browser stays signed in until they sign out.
  * The account page (/account) is drawn here from /api/account/*: orders, conversations, addresses, details.
  *
- * window.DSAccount = { ready, me, shop, refresh(), signIn({email}) -> Promise<me|null>, signOut(all) }
+ * window.DSAccount = { ready, me, shop, refresh(), signIn({email}) -> Promise<me|null>, signOut(all),
+ *                      sendCode(email), resendCode(handle), verifyCode(handle, code) }
  */
 (function () {
   'use strict';
@@ -284,11 +286,26 @@
     signIn().then((me) => { if (me && /^\/account/.test(location.pathname)) location.reload(); });
   });
 
+  /* The same email code from the chat's own start card (support.js): one sign-in for the store and the chat,
+     kept on this browser (the sign-in cookie lasts 180 days and renews on each visit) until they sign out. */
+  const sendCode = (email, website = '') => api('/api/account/code', { email, website: website || '' });
+  const resendCode = (handle) => api('/api/account/resend', { handle });
+  async function verifyCode(handle, code) {
+    const out = await api('/api/account/verify', { handle, code, cart: readCart() });
+    if (out && out.ok) {
+      state.me = out.me;
+      if (window.DSCart && out.cart) window.DSCart.adopt(out.cart);
+      paintHeader();
+      emit();
+    }
+    return out;
+  }
+
   window.DSAccount = {
     ready,
     get me() { return state.me; },
     get shop() { return state.shop; },
-    refresh, signIn, signOut, toast, api,
+    refresh, signIn, signOut, toast, api, sendCode, resendCode, verifyCode,
   };
 
   /* ------------------------------------------------------------------ the account page */
