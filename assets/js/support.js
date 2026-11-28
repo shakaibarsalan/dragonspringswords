@@ -585,7 +585,9 @@
     const before = shown;
     shown = msgs.length;
     setCount(TOASTED, Math.max(teamCount, countFor(TOASTED)));
-    if (before > 0 && isOpen && msgs.slice(before).some((m) => m.from === 'team')) chime(); // a reply while they watch
+    if (before > 0 && isOpen && msgs.slice(before).some((m) => m.from === 'team')) { // a reply while they watch
+      if (document.visibilityState === 'visible') chime(); else chimeOnReturn = true;
+    }
     if (!msgs.length) { // opened with name and email only: nothing said yet
       body.innerHTML = welcome(d.name || '');
       wireTopics();
@@ -862,12 +864,18 @@
     const team = (out.messages || []).filter((m) => m.from === 'team');
     const seen = countFor(SEEN);
     setBadge(team.length - seen);
+    if (document.visibilityState !== 'visible') return; // in a background tab: the card and chime wait until they look
     if (team.length > Math.max(seen, countFor(TOASTED))) {
       setCount(TOASTED, team.length);
       showToast(team[team.length - 1]);
     }
   }
+  // the tab's title shows the count too, so a reply is seen from another tab
   function setBadge(n) {
+    try {
+      const base = document.title.replace(/^\(\d+\+?\) /, '');
+      document.title = n > 0 ? `(${n > 9 ? '9+' : n}) ${base}` : base;
+    } catch (_) {}
     const dot = launcher && launcher.querySelector('.support-dot');
     if (!dot) return;
     dot.hidden = !(n > 0);
@@ -966,13 +974,14 @@
   /* The chime: two soft bell notes made in the browser (no sound file). Browsers only allow sound once the
      visitor has clicked or typed on the page, so before that the card simply comes without it. */
   let audio = null;
+  let chimeOnReturn = false;
   const wakeAudio = () => {
     try {
       audio = audio || new (window.AudioContext || window.webkitAudioContext)();
       if (audio.state === 'suspended') audio.resume();
     } catch (_) {}
   };
-  ['pointerdown', 'keydown'].forEach((ev) => document.addEventListener(ev, wakeAudio, { capture: true, passive: true }));
+  ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown'].forEach((ev) => document.addEventListener(ev, wakeAudio, { capture: true, passive: true }));
   function chime() {
     if (document.visibilityState !== 'visible') return;
     wakeAudio();
@@ -999,6 +1008,7 @@
   /* Browser notifications (sw.js): offered in the chat after their first message, never asked on page load.
      On, this browser gets a notification for every team reply, also with the site closed. */
   const pushable = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window && window.isSecureContext;
+  const SW_VERSION = 2;
   let pushKey = null;
   let pushedFor = '';
   async function vapidKey() {
@@ -1010,7 +1020,8 @@
   }
   const keyBytes = (b64) => Uint8Array.from(atob((b64 + '==='.slice((b64.length + 3) % 4)).replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
   async function swReg() {
-    const reg = await navigator.serviceWorker.register('/assets/js/sw.js', { scope: '/assets/js/' });
+    // versioned, so a changed worker reaches browsers at once (raise SW_VERSION whenever sw.js changes)
+    const reg = await navigator.serviceWorker.register('/assets/js/sw.js?v=' + SW_VERSION, { scope: '/assets/js/' });
     const w = reg.installing || reg.waiting;
     if (!reg.active && w) {
       await new Promise((res) => {
@@ -1090,7 +1101,11 @@
     });
     try { navigator.serviceWorker.startMessages(); } catch (_) {}
   }
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && !isOpen) checkUnread(); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') return;
+    if (isOpen) { if (chimeOnReturn) { chimeOnReturn = false; chime(); } return; }
+    checkUnread();
+  });
 
   // Scrolling folds the launcher to its round button; back near the top it opens out again (hover does too, in CSS)
   const fold = () => { if (launcher) launcher.classList.toggle('is-compact', window.scrollY > 60); };

@@ -16,7 +16,7 @@ self.addEventListener('push', (e) => {
   e.waitUntil((async () => {
     const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     wins.forEach((c) => c.postMessage({ type: 'ds-chat-reply' }));
-    if (wins.some((c) => c.visibilityState === 'visible' && c.focused)) return; // the open page shows it
+    if (!d.always && wins.some((c) => c.visibilityState === 'visible' && c.focused)) return; // the open page shows it
     await self.registration.showNotification(d.title || 'Dragon Spring Swords', {
       body: d.body || 'You have a new reply.',
       icon: ICON,
