@@ -663,7 +663,7 @@ address { font-style: normal; }
 @media (min-width: 768px) { .product-grid { margin-top: 4rem; grid-template-columns: repeat(4, minmax(0, 1fr)); column-gap: 1.25rem; } }
 
 .product-card { position: relative; }
-.product-card > a { display: block; }
+.product-card > a { display: block; container-type: inline-size; } /* the card text below follows the card's own width */
 .product-frame { position: relative; aspect-ratio: 3 / 4; overflow: hidden; background: var(--sand-100); }
 .product-frame img {
   position: absolute;
@@ -693,18 +693,27 @@ address { font-style: normal; }
 .badge-overlay { background: rgb(250 248 244 / 0.9); color: var(--ink); backdrop-filter: blur(4px); }
 .badge-accent { background: var(--accent); color: var(--accent-content); }
 
-/* Card text: the name on up to two lines (two lines are always kept, so the prices in a row line up),
-   then the price with the old price beside it, then the short spec line. */
-.product-meta { margin-top: 0.875rem; display: flex; flex-direction: column; }
+/* Card text: the name on up to three lines (their space is kept, so the prices in a row line up), the price
+   on the right in a large bold figure with the old price struck through beside it, then the short spec line.
+   A wide card (most desktops) puts the price beside the name, the old price under it, so two lines are kept there. */
+.product-meta { margin-top: 0.875rem; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-areas: "name" "price" "cat"; }
 .product-meta > div:first-child { display: contents; }
-.product-meta h3 { order: 1; min-height: 3em; font-size: var(--text-sm); line-height: 1.5; color: var(--content);
-  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
-.product-price { order: 2; margin-top: 0.375rem; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 0.5rem;
-  font-size: var(--text-sm); font-weight: 500; line-height: 1.5; color: var(--content); }
+.product-meta h3 { grid-area: name; min-height: 4.5em; font-size: 0.875rem; font-weight: 500; line-height: 1.5; color: var(--content);
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
+.product-price { grid-area: price; margin-top: 0.25rem; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: baseline;
+  gap: 0 0.375rem; text-align: right; font-size: 1.125rem; font-weight: 700; line-height: 1.35; color: var(--content); }
 .product-price.is-sale { color: var(--accent); }
-.product-price s { font-size: var(--text-xs); font-weight: 400; color: var(--content-subtle); }
-.product-meta .cat { order: 3; margin-top: 0.25rem; font-size: var(--text-xs); line-height: 1.5; color: var(--content-subtle);
+.product-price .price-from { font-size: 0.75rem; font-weight: 500; color: var(--content-muted); }
+.product-price s { font-size: 0.8125rem; font-weight: 400; color: var(--content-subtle); }
+.product-meta .cat { grid-area: cat; margin-top: 0.375rem; font-size: 0.75rem; line-height: 1.5; color: var(--content-muted);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@container (min-width: 15rem) {
+  .product-meta { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "name price" "cat cat"; column-gap: 1rem; align-items: baseline; }
+  .product-meta h3 { min-height: 3em; }
+  .product-price { margin-top: 0; display: block; font-size: 1.25rem; line-height: 1.2; white-space: nowrap; }
+  .product-price s { display: block; margin-top: 0.1875rem; line-height: 1.3; }
+  .product-meta .cat { margin-top: 0.5rem; font-size: 0.8125rem; }
+}
 .swatches { margin-top: 0.625rem; display: flex; align-items: center; gap: 0.375rem; }
 .swatches span { width: 0.75rem; height: 0.75rem; border-radius: 999px; border: 1px solid var(--border); box-shadow: inset 0 0 0 1px var(--paper); }
 
@@ -1874,11 +1883,6 @@ a.contact-card:hover { border-color: var(--ink); }
 .chips.can-right { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 3rem), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 3rem), transparent); }
 .chips.can-left { -webkit-mask-image: linear-gradient(to right, transparent, #000 3rem); mask-image: linear-gradient(to right, transparent, #000 3rem); }
 .chips.can-left.can-right { -webkit-mask-image: linear-gradient(to right, transparent, #000 3rem, #000 calc(100% - 3rem), transparent); mask-image: linear-gradient(to right, transparent, #000 3rem, #000 calc(100% - 3rem), transparent); }
-
-/* Long blade names: up to three lines in the narrow phone cards (three kept, so the prices still line up). */
-@media (max-width: 639px) {
-  .product-meta h3 { min-height: 4.5em; -webkit-line-clamp: 3; line-clamp: 3; }
-}
 
 /* iPhones zoom the whole page when a field with text under 16px is tapped,
    and stay zoomed in. Touch screens get 16px in the small menus and fields. */
