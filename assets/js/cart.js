@@ -227,7 +227,7 @@
       <ul class="cart-lines">
         ${all.map((l) => `
           <li class="cart-line${l.key === highlight ? ' is-new' : ''}${l.gone ? ' is-gone' : ''}" data-key="${esc(l.key)}">
-            ${l.link ? `<a class="cart-img" href="${esc(l.link)}" tabindex="-1">${l.image ? `<img src="${esc(l.image)}" alt="" />` : ''}</a>` : '<span class="cart-img"></span>'}
+            ${l.link ? `<a class="cart-img" href="${esc(l.link)}" tabindex="-1" aria-hidden="true">${l.image ? `<img src="${esc(l.image)}" alt="" />` : ''}</a>` : '<span class="cart-img"></span>'}
             <div class="cart-info">
               ${l.link ? `<a class="cart-name" href="${esc(l.link)}">${esc(l.name)}</a>` : `<span class="cart-name">${esc(l.name)}</span>`}
               ${l.option ? `<span class="cart-opt">${esc(l.option)}</span>` : ''}

@@ -307,7 +307,7 @@
     function drawLines() {
       linesBox.innerHTML = lines.map((l, i) => `
         <li class="co-line${verdict && verdict.blockedSlug === l.slug ? ' is-blocked' : ''}" data-i="${i}">
-          <a class="co-line-img" href="${esc(l.link)}" tabindex="-1">${l.image ? `<img src="${esc(l.image)}" alt="" />` : '<span class="co-item-noimg"></span>'}</a>
+          <a class="co-line-img" href="${esc(l.link)}" tabindex="-1" aria-hidden="true">${l.image ? `<img src="${esc(l.image)}" alt="" />` : '<span class="co-item-noimg"></span>'}</a>
           <div class="co-line-main">
             <p class="co-item-name">${esc(l.name)}</p>
             ${l.option ? `<p class="co-muted">${esc(l.option)}</p>` : ''}
