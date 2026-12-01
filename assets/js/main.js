@@ -214,7 +214,7 @@
             ${links.map((l) => `<a class="underline-grow${l.key === key ? ' is-drawn' : ''}" href="${esc(l.href)}"${l.key === key ? ' aria-current="page"' : ''}${l.optional ? ` data-nav-optional="${l.optional}"` : ''}>${esc(l.label)}</a>`).join('')}
           </nav>
           <button type="button" class="menu-toggle" id="menu-open" aria-label="Open menu" aria-expanded="false" aria-controls="mobile-menu">${icon('menu', 'icon icon-20')}</button>
-          <a href="/" class="wordmark" aria-label="Dragon Spring Swords home page"><img class="wordmark-mark" src="/assets/img/brand/logo-mark.webp" alt="" width="44" height="44" decoding="async" /><span class="wordmark-text"><span class="wordmark-name">Dragon Spring</span><span class="wordmark-sub">Swords</span></span></a>
+          <a href="/" class="wordmark" aria-label="Dragon Spring Swords home page"><img class="wordmark-mark" src="/assets/img/brand/logo-mark.webp" alt="" width="44" height="44" decoding="async" /><span class="wordmark-text"><span class="wordmark-name">Dragon Spring</span> <span class="wordmark-sub">Swords</span></span></a>
           <div class="header-actions">
             ${currencyPicker('hide-md')}
             <a href="/shop?focus=search" class="icon-link hide-sm" aria-label="Search the shop">${icon('search', 'icon')}</a>
@@ -225,7 +225,7 @@
       </header>
       <div class="mobile-menu" id="mobile-menu" role="dialog" aria-modal="true" aria-label="Menu">
         <div class="shell mobile-menu-top">
-          <span class="wordmark"><img class="wordmark-mark" src="/assets/img/brand/logo-mark.webp" alt="" width="36" height="36" decoding="async" /><span class="wordmark-text"><span class="wordmark-name">Dragon Spring</span><span class="wordmark-sub">Swords</span></span></span>
+          <span class="wordmark"><img class="wordmark-mark" src="/assets/img/brand/logo-mark.webp" alt="" width="36" height="36" decoding="async" /><span class="wordmark-text"><span class="wordmark-name">Dragon Spring</span> <span class="wordmark-sub">Swords</span></span></span>
           <button type="button" id="menu-close" aria-label="Close menu">${icon('x', 'icon icon-20')}</button>
         </div>
         <nav class="shell" aria-label="Primary">
@@ -902,7 +902,7 @@
               .join('')}</div>` : ''}
             <div class="gallery-stage">
               <div class="gallery-frame mask is-mount"><div class="mask-scale">
-                <div class="gallery-track" id="gallery-main" tabindex="0" aria-label="Product photos${images.length > 1 ? ', use the arrow keys to change' : ''}">
+                <div class="gallery-track" id="gallery-main" tabindex="0" role="region" aria-label="Product photos${images.length > 1 ? ', use the arrow keys to change' : ''}">
                   ${images.map((src, i) => `<figure class="gallery-slide${i === 0 ? ' is-active' : ''}"><img src="${esc(src)}" alt="${esc(p.name)}${i ? `, photo ${i + 1}` : ''}" ${i ? 'loading="lazy"' : 'fetchpriority="high"'} /></figure>`).join('')}
                 </div>
               </div></div>
@@ -990,7 +990,7 @@
         <div class="section-heading"><div><p class="eyebrow">Also in the vault</p><h2 class="display-sm">You may also like</h2></div>
           <div class="rail-head"><a href="/shop" class="arrow-link">View all ${icon('arrow-right')}</a>
             <span class="rail-nav"><button type="button" class="rail-btn" data-rail-prev aria-label="Previous pieces" disabled>${icon('arrow-left')}</button><button type="button" class="rail-btn" data-rail-next aria-label="More pieces">${icon('arrow-right')}</button></span></div></div>
-        <div class="rail-wrap can-right"><div class="rail" data-rail-track tabindex="0" aria-label="More pieces, scroll sideways">${related.map((x, i) => productCard(x, i)).join('')}</div></div>
+        <div class="rail-wrap can-right"><div class="rail" data-rail-track tabindex="0" role="region" aria-label="More pieces, scroll sideways">${related.map((x, i) => productCard(x, i)).join('')}</div></div>
       </section>` : ''}`;
 
     setMeta(`${p.name} | Dragon Spring Swords`, p.description || `${p.name}${p.subtitle ? ', ' + p.subtitle : ''}. Hand-finished by Dragon Spring Swords.`);
