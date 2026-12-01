@@ -1600,6 +1600,7 @@
     let cur = 0;
     let timer = 0;
     let visible = true;
+    let keyboardIn = false; // keyboard focus inside the hero: hold the picture so the focused caption link stays put
 
     const load = (slide) => {
       const img = $('img', slide);
@@ -1620,11 +1621,11 @@
     function play() {
       clearTimeout(timer);
       // also with animations off (phones in battery saver): then the pictures simply fade, without the zoom
-      const on = visible && !document.hidden;
+      const on = visible && !document.hidden && !keyboardIn;
       ui.classList.toggle('is-playing', on);
       if (on) timer = setTimeout(() => show(cur + 1), MS);
     }
-    async function show(i) {
+    async function show(i, chosen = false) {
       i = (i + slides.length) % slides.length;
       clearTimeout(timer);
       await ready(load(slides[i]));
@@ -1636,17 +1637,26 @@
       });
       ui.classList.remove('is-playing');
       void ui.offsetWidth; // restart the progress line on the new bar
+      // read out only when the visitor picked the picture, not every few seconds while it plays by itself
+      caption.setAttribute('aria-live', chosen ? 'polite' : 'off');
       caption.innerHTML = label(slides[i]);
       cur = i;
       load(slides[(i + 1) % slides.length]); // fetch the next one in good time
       play();
     }
 
-    bars.forEach((b, j) => b.addEventListener('click', () => show(j)));
+    bars.forEach((b, j) => b.addEventListener('click', () => show(j, true)));
+    hero.addEventListener('focusin', (e) => {
+      if (e.target.matches(':focus-visible')) { keyboardIn = true; play(); } // a mouse click on a bar keeps it playing
+    });
+    hero.addEventListener('focusout', (e) => {
+      if (!hero.contains(e.relatedTarget)) { keyboardIn = false; play(); }
+    });
     if ('IntersectionObserver' in window) {
       new IntersectionObserver(([e]) => { visible = e.isIntersecting; play(); }).observe($('#hero'));
     }
     document.addEventListener('visibilitychange', play);
+    caption.setAttribute('aria-live', 'off');
     caption.innerHTML = label(slides[0]);
     // the second picture loads once the page has settled
     window.addEventListener('load', () => load(slides[1]), { once: true });
