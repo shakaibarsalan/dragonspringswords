@@ -856,7 +856,9 @@
       document.body.appendChild(launcher);
     }
     launcher.classList.toggle('has-thread', !!token);
-    launcher.setAttribute('aria-label', token ? 'Open your conversation with us' : 'Chat with us');
+    // Named by the words it shows (the long or the short label, whichever the screen width displays), so voice
+    // control users can say what they see (WCAG 2.5.3); the icons are aria-hidden.
+    launcher.removeAttribute('aria-label');
     launcher.innerHTML = token
       ? `<span class="sl-long">Your conversation</span><span class="sl-short">Your chat</span><span class="sl-go">${ICON.bubble}</span>`
       : `<span class="sl-long">Ask about a blade, shipping or an order</span><span class="sl-short">Chat with us</span><span class="sl-go"><span class="sl-ico sl-ico-send">${ICON.send}</span><span class="sl-ico sl-ico-chat">${ICON.bubble}</span></span>`;
